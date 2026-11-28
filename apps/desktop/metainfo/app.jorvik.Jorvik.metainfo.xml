@@ -79,6 +79,18 @@
   </branding>
 
   <releases>
+    <release version="1.0.37" date="2026-11-28">
+      <description>
+        <p>Messages you send while the server is down are no longer lost, and you can see when someone is on their phone.</p>
+        <ul>
+          <li>A message sent while the server can't be reached stays in the chat and goes out by itself once the server is back, in the order it was written</li>
+          <li>If it hasn't gone out after 15 seconds it turns red, with Retry, Edit, Copy text and Delete in its menu</li>
+          <li>When the server has been away for two minutes, a screen says so, with Try again and a link to the server status page</li>
+          <li>Someone using Jorvik on a phone shows a small phone in place of the online dot</li>
+          <li>On phones, turning the screen sideways and back no longer leaves the bottom of the app hidden</li>
+        </ul>
+      </description>
+    </release>
     <release version="1.0.36" date="2026-11-22">
       <description>
         <p>Fixes for channels you were invited to, and for joining voice.</p>
