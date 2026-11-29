@@ -25,6 +25,27 @@ export const ON_PHONE_FRESH_MS = 3 * 60_000;
 const WRITE_AT_MOST_EVERY_MS = 60_000;
 /** Fetches at the same time, so a long member list doesn't send a hundred at once. */
 const MAX_FETCHES = 4;
+/** A request this slow is given up on, so one that never answers (a computer waking from sleep) can't block the next. */
+const REQUEST_TIMEOUT_MS = 30_000;
+/** After a failed write, how soon using the app may try again. */
+const RETRY_AFTER_FAILURE_MS = 10_000;
+
+/** Rejects if the promise hasn't settled in time. */
+function withTimeout<T>(promise: Promise<T>, ms = REQUEST_TIMEOUT_MS): Promise<T> {
+    return new Promise<T>((resolve, reject) => {
+        const timer = setTimeout(() => reject(new Error("timed out")), ms);
+        promise.then(
+            (value) => {
+                clearTimeout(timer);
+                resolve(value);
+            },
+            (error) => {
+                clearTimeout(timer);
+                reject(error);
+            },
+        );
+    });
+}
 
 export function isPhoneDevice(): boolean {
     try {
@@ -60,7 +81,7 @@ export async function fetchOnPhone(client: MatrixClient, userId: string): Promis
             `/profile/${encodeURIComponent(userId)}/${encodeURIComponent(ON_PHONE_FIELD)}`,
             undefined,
             undefined,
-            { prefix: ClientPrefix.V3 },
+            { prefix: ClientPrefix.V3, localTimeoutMs: REQUEST_TIMEOUT_MS },
         );
         return onPhoneFrom(body?.[ON_PHONE_FIELD]);
     } catch (error) {
@@ -178,13 +199,18 @@ export class OnPhoneStore {
         if (this.supported !== undefined) {
             return Promise.resolve(this.supported);
         }
-        this.supportCheck ??= this.client
-            .doesServerSupportExtendedProfiles()
-            .catch(() => false)
-            .then((supported) => {
+        // Only a real answer is kept. A failed check (server away, no network yet) says nothing about the
+        // server, so the next look asks again instead of switching phone icons off until a restart.
+        this.supportCheck ??= withTimeout(this.client.doesServerSupportExtendedProfiles()).then(
+            (supported) => {
                 this.supported = supported;
                 return supported;
-            });
+            },
+            () => {
+                this.supportCheck = null;
+                return false;
+            },
+        );
         return this.supportCheck;
     }
 
@@ -241,7 +267,10 @@ export function startOnPhoneWriter(
         }
         writing = true;
         try {
-            if (!(await client.doesServerSupportExtendedProfiles().catch(() => false))) {
+            // Only a real "no" stops it. A check that fails or never answers (the computer just woke up, the
+            // network isn't back) goes to the catch below and is tried again, or this device would never
+            // write again and others would keep seeing whatever another device last said.
+            if (!(await withTimeout(client.doesServerSupportExtendedProfiles()))) {
                 stopped = true;
                 return;
             }
@@ -251,17 +280,17 @@ export function startOnPhoneWriter(
             const phone = isPhone();
             if (phone !== known) {
                 if (phone) {
-                    await client.setExtendedProfileProperty(ON_PHONE_FIELD, true);
+                    await withTimeout(client.setExtendedProfileProperty(ON_PHONE_FIELD, true));
                 } else {
-                    await client.deleteExtendedProfileProperty(ON_PHONE_FIELD);
+                    await withTimeout(client.deleteExtendedProfileProperty(ON_PHONE_FIELD));
                 }
                 known = phone;
             }
             store?.remember(userId, phone);
         } catch {
-            // Server away: the next use tries again.
+            // Server away or too slow: using the app again soon tries again, and so does the network coming back.
             known = undefined;
-            lastCheck = Number.NEGATIVE_INFINITY;
+            lastCheck = now() - WRITE_AT_MOST_EVERY_MS + RETRY_AFTER_FAILURE_MS;
         } finally {
             writing = false;
         }
@@ -286,6 +315,12 @@ export function startOnPhoneWriter(
         window.addEventListener(name, onUse, { capture: true, passive: true });
     }
     document.addEventListener("visibilitychange", onUse);
+    // Back online (often right after waking from sleep): write now rather than wait for the next use.
+    const onOnline = (): void => {
+        lastCheck = Number.NEGATIVE_INFINITY;
+        onUse();
+    };
+    window.addEventListener("online", onOnline);
     onUse();
 
     return () => {
@@ -294,5 +329,6 @@ export function startOnPhoneWriter(
             window.removeEventListener(name, onUse, { capture: true });
         }
         document.removeEventListener("visibilitychange", onUse);
+        window.removeEventListener("online", onOnline);
     };
 }

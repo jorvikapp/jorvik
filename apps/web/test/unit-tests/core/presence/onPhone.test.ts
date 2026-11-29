@@ -105,6 +105,23 @@ describe("OnPhoneStore", () => {
         store.stop();
     });
 
+    it("asks again later when the support check itself failed", async () => {
+        let t = 0;
+        const { client, get } = fakeClient({ "@a:test": { [ON_PHONE_FIELD]: true } });
+        (client.doesServerSupportExtendedProfiles as ReturnType<typeof vi.fn>).mockRejectedValueOnce(
+            new TypeError("Failed to fetch"),
+        );
+        const store = new OnPhoneStore(client, () => t);
+        store.watch("@a:test");
+        await flush();
+        expect(get).not.toHaveBeenCalled();
+        t += 1000;
+        store.watch("@a:test");
+        await flush();
+        expect(store.isOnPhone("@a:test")).toBe(true);
+        store.stop();
+    });
+
     it("keeps the last answer when the server can't be asked", async () => {
         let t = 0;
         const { client, get } = fakeClient({ "@a:test": { [ON_PHONE_FIELD]: true } });
@@ -172,4 +189,73 @@ describe("startOnPhoneWriter", () => {
         stop();
         store.stop();
     });
+
+    it("keeps going after the server couldn't be reached at start (a computer waking from sleep)", async () => {
+        let t = 0;
+        const { client, del, fields } = fakeClient({ "@me:test": { [ON_PHONE_FIELD]: true } });
+        (client.doesServerSupportExtendedProfiles as ReturnType<typeof vi.fn>).mockRejectedValueOnce(
+            new TypeError("Failed to fetch"),
+        );
+        const stop = startOnPhoneWriter(client, null, { isPhone: () => false, now: () => t });
+        await flush();
+        expect(del).not.toHaveBeenCalled();
+        t += 61_000;
+        window.dispatchEvent(new Event("pointerdown"));
+        await flush();
+        expect(del).toHaveBeenCalledWith(ON_PHONE_FIELD);
+        expect(fields["@me:test"]![ON_PHONE_FIELD]).toBeUndefined();
+        stop();
+    });
+
+    it("stops only when the server really says it has no extended profiles", async () => {
+        let t = 0;
+        const { client, get } = fakeClient();
+        (client.doesServerSupportExtendedProfiles as ReturnType<typeof vi.fn>).mockResolvedValue(false);
+        const stop = startOnPhoneWriter(client, null, { isPhone: () => false, now: () => t });
+        await flush();
+        t += 61_000;
+        window.dispatchEvent(new Event("pointerdown"));
+        await flush();
+        expect(client.doesServerSupportExtendedProfiles).toHaveBeenCalledTimes(1);
+        expect(get).not.toHaveBeenCalled();
+        stop();
+    });
+
+    it("a request that never answers doesn't lock it", async () => {
+        vi.useFakeTimers();
+        try {
+            let t = 0;
+            const { client, del, fields } = fakeClient({ "@me:test": { [ON_PHONE_FIELD]: true } });
+            (client.doesServerSupportExtendedProfiles as ReturnType<typeof vi.fn>).mockReturnValueOnce(
+                new Promise(() => undefined),
+            );
+            const stop = startOnPhoneWriter(client, null, { isPhone: () => false, now: () => t });
+            await flush();
+            await vi.advanceTimersByTimeAsync(31_000);
+            t += 61_000;
+            window.dispatchEvent(new Event("pointerdown"));
+            await flush();
+            expect(del).toHaveBeenCalledWith(ON_PHONE_FIELD);
+            expect(fields["@me:test"]![ON_PHONE_FIELD]).toBeUndefined();
+            stop();
+        } finally {
+            vi.useRealTimers();
+        }
+    });
+
+    it("tries again soon after a failure, and when the network comes back", async () => {
+        let t = 0;
+        const { client, del } = fakeClient({ "@me:test": { [ON_PHONE_FIELD]: true } });
+        (client.doesServerSupportExtendedProfiles as ReturnType<typeof vi.fn>).mockRejectedValueOnce(
+            new TypeError("Failed to fetch"),
+        );
+        const stop = startOnPhoneWriter(client, null, { isPhone: () => false, now: () => t });
+        await flush();
+        t += 1000;
+        window.dispatchEvent(new Event("online"));
+        await flush();
+        expect(del).toHaveBeenCalledWith(ON_PHONE_FIELD);
+        stop();
+    });
 });
+
