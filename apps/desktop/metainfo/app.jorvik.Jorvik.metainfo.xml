@@ -79,6 +79,14 @@
   </branding>
 
   <releases>
+    <release version="1.0.38" date="2026-11-30">
+      <description>
+        <p>A fix for the phone icon.</p>
+        <ul>
+          <li>Using Jorvik on a computer replaces the phone icon with the online dot again after the computer wakes from sleep</li>
+        </ul>
+      </description>
+    </release>
     <release version="1.0.37" date="2026-11-28">
       <description>
         <p>Messages you send while the server is down are no longer lost, and you can see when someone is on their phone.</p>
