@@ -59,10 +59,15 @@ export function installPhoneLayout(): void {
     }
     const applyViewport = (): void => {
         const height = Math.round(viewport.height);
-        // Never further down than leaves the bottom on screen: after turning an iPhone back upright,
-        // Safari can keep an offset from the sideways layout, which pushed the message box out of sight.
+        const followed = Math.max(0, Math.round(viewport.offsetTop));
+        // While typing, the keyboard decides where the page sits, so follow it exactly. An iPhone
+        // home-screen app shrinks innerHeight along with the keyboard, so the cap below would be 0 there
+        // and the app would stay put while the page scrolls it out of sight.
+        // Otherwise never further down than leaves the bottom on screen: after turning an iPhone back
+        // upright, Safari can keep an offset from the sideways layout, which pushed the message box out
+        // of sight.
         const room = Math.max(0, Math.round(window.innerHeight) - height);
-        const offset = Math.min(Math.max(0, Math.round(viewport.offsetTop)), room);
+        const offset = isTyping() ? followed : Math.min(followed, room);
         root.style.setProperty("--app-height", `${height}px`);
         root.style.setProperty("--app-offset-top", `${offset}px`);
     };

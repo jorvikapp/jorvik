@@ -37,6 +37,24 @@ describe("installPhoneLayout", () => {
         expect(css("--app-offset-top")).toBe("300px");
     });
 
+    it("follows the keyboard while typing even when the page height shrinks with it (an iPhone home-screen app)", async () => {
+        const viewport = new FakeViewport();
+        await install(viewport, 800);
+        const box = document.createElement("textarea");
+        document.body.append(box);
+        box.focus();
+        try {
+            Object.defineProperty(window, "innerHeight", { configurable: true, value: 450 });
+            viewport.height = 450;
+            viewport.offsetTop = 300;
+            viewport.dispatchEvent(new Event("resize"));
+            expect(css("--app-height")).toBe("450px");
+            expect(css("--app-offset-top")).toBe("300px");
+        } finally {
+            box.remove();
+        }
+    });
+
     it("never sits so far down that the bottom is off screen (an offset left over from turning the phone)", async () => {
         const viewport = new FakeViewport();
         await install(viewport, 800);
