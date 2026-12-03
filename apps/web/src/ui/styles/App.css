@@ -1219,6 +1219,12 @@ textarea {
     overflow: auto;
     padding: 6px;
     display: block;
+    /* Scrolls with the wheel, touchpad or a swipe, like the server column beside it; no scroll bar. */
+    scrollbar-width: none;
+}
+
+.room-list-items::-webkit-scrollbar {
+    display: none;
 }
 
 .room-list-items > * + * {
